@@ -8,7 +8,7 @@ import {
 } from '@mui/material';
 import {
   CloudUpload,
-  Mapping,
+  Map,
   DataUsage,
   History
 } from '@mui/icons-material';
@@ -38,7 +38,7 @@ function Navigation() {
             sx={{ textTransform: 'none' }}
           />
           <Tab
-            icon={<Mapping />}
+            icon={<Map />}
             label="Field Mapping"
             disabled
             sx={{ textTransform: 'none' }}

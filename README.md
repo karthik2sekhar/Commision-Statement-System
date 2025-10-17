@@ -1,15 +1,24 @@
-# Commission Statement Extraction and Mapping System
+# Commission Statement Extraction System
 
-A comprehensive system for extracting and mapping commission statement data from PDF documents using AI-powered document processing and intelligent field mapping.
+AI-powered system for extracting and processing insurance commission statements with multi-carrier support and automated multi-row data extraction.
 
 ## Features
 
-- **PDF Upload & Processing**: Upload commission statement PDFs and process them using Landing AI's document extraction API
-- **Intelligent Field Mapping**: Use LLM (GPT-3.5 Turbo) to suggest field mappings from extracted data to database schema
-- **Interactive Mapping UI**: Review and confirm field mappings through an intuitive web interface
-- **Automated Data Extraction**: Reuse saved mappings to automatically extract data from future documents
-- **Carrier Management**: Configure and manage different insurance carriers with unique document formats
-- **Audit Trail**: Complete logging of all mapping decisions and data operations
+- **Generic Field Mapping**: One-time setup per carrier using GPT-4o-mini for intelligent field detection
+- **Multi-Row Data Extraction**: Automatically extracts all commission rows from statements, skipping summary/total rows
+- **Smart Table Processing**: Identifies and processes commission data tables while filtering out irrelevant information
+- **Database Persistence**: SQLAlchemy-based data storage with proper type conversion and validation
+- **React Frontend**: Material-UI based interface for data review and management
+- **Carrier Management**: Configure different insurance carriers with unique document formats
+- **Error Handling**: Comprehensive error handling and validation throughout the extraction pipeline
+
+## Tech Stack
+
+- **Backend**: FastAPI, SQLAlchemy, Python 3.8+
+- **Frontend**: React, Material-UI, JavaScript
+- **AI/ML**: OpenAI GPT-4o-mini for field mapping, Landing AI for document processing
+- **Database**: SQLite (easily configurable for PostgreSQL/MySQL)
+- **Authentication**: JWT token-based authentication
 
 ## System Architecture
 

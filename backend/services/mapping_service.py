@@ -10,10 +10,10 @@ class MappingService:
     Service for managing extraction records, carrier mappings, and commission data.
     """
     
-    def __init__(self):
-        self.db = SessionLocal()
+    def __init__(self, db: Session):
+        self.db = db
     
-    async def save_extraction(self, extraction: Extraction) -> str:
+    def save_extraction(self, extraction: Extraction) -> str:
         """
         Save an extraction record to the database.
         """
@@ -26,7 +26,7 @@ class MappingService:
             self.db.rollback()
             raise Exception(f"Error saving extraction: {str(e)}")
     
-    async def get_extraction(self, extraction_id: str) -> Optional[Extraction]:
+    def get_extraction(self, extraction_id: str) -> Optional[Extraction]:
         """
         Retrieve an extraction record by ID.
         """
@@ -35,7 +35,7 @@ class MappingService:
         except Exception as e:
             raise Exception(f"Error retrieving extraction: {str(e)}")
     
-    async def identify_carrier(self, landingai_response: Dict[str, Any]) -> str:
+    def identify_carrier(self, landingai_response: Dict[str, Any]) -> str:
         """
         Identify carrier from Landing AI response content.
         """
@@ -73,7 +73,7 @@ class MappingService:
             print(f"Error identifying carrier: {str(e)}")
             return "unknown"
     
-    async def get_carrier_mapping(self, carrier_id: str) -> Optional[CarrierMapping]:
+    def get_carrier_mapping(self, carrier_id: str) -> Optional[CarrierMapping]:
         """
         Retrieve carrier mapping configuration.
         """
@@ -85,7 +85,7 @@ class MappingService:
         except Exception as e:
             raise Exception(f"Error retrieving carrier mapping: {str(e)}")
     
-    async def save_carrier_mapping(self, carrier_mapping: CarrierMapping) -> int:
+    def save_carrier_mapping(self, carrier_mapping: CarrierMapping) -> int:
         """
         Save carrier mapping configuration.
         """
@@ -103,7 +103,7 @@ class MappingService:
                 self.db.commit()
                 
                 # Log the update
-                await self._log_action(
+                self._log_action(
                     carrier_mapping.created_by,
                     "mapping_updated",
                     "carrier_mapping",
@@ -119,7 +119,7 @@ class MappingService:
                 self.db.refresh(carrier_mapping)
                 
                 # Log the creation
-                await self._log_action(
+                self._log_action(
                     carrier_mapping.created_by,
                     "mapping_created",
                     "carrier_mapping",
@@ -133,7 +133,7 @@ class MappingService:
             self.db.rollback()
             raise Exception(f"Error saving carrier mapping: {str(e)}")
     
-    async def save_commission_statement(self, commission_statement: CommissionStatement) -> int:
+    def save_commission_statement(self, commission_statement: CommissionStatement) -> int:
         """
         Save commission statement data.
         """
@@ -143,7 +143,7 @@ class MappingService:
             self.db.refresh(commission_statement)
             
             # Log the data ingestion
-            await self._log_action(
+            self._log_action(
                 commission_statement.created_by,
                 "data_ingested",
                 "commission_statement",
@@ -161,7 +161,7 @@ class MappingService:
             self.db.rollback()
             raise Exception(f"Error saving commission statement: {str(e)}")
     
-    async def get_user_extractions(self, user_id: str) -> List[Dict[str, Any]]:
+    def get_user_extractions(self, user_id: str) -> List[Dict[str, Any]]:
         """
         Get all extractions for a user.
         """
@@ -190,7 +190,7 @@ class MappingService:
         except Exception as e:
             raise Exception(f"Error retrieving user extractions: {str(e)}")
     
-    async def get_all_carrier_mappings(self) -> List[Dict[str, Any]]:
+    def get_all_carrier_mappings(self) -> List[Dict[str, Any]]:
         """
         Get all carrier mappings.
         """
@@ -214,7 +214,7 @@ class MappingService:
         except Exception as e:
             raise Exception(f"Error retrieving carrier mappings: {str(e)}")
     
-    async def _log_action(self, user_id: str, action: str, entity_type: str, entity_id: str, details: Dict[str, Any]):
+    def _log_action(self, user_id: str, action: str, entity_type: str, entity_id: str, details: Dict[str, Any]):
         """
         Log an action to the audit trail.
         """

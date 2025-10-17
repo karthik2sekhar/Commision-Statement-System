@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-import jwt
+from jose import jwt, JWTError, ExpiredSignatureError
 import os
 from datetime import datetime, timedelta
 from passlib.context import CryptContext
@@ -38,8 +38,13 @@ def create_access_token(data: dict, expires_delta: timedelta = None):
 def verify_token(token: str) -> str:
     """
     Verify JWT token and return user ID.
+    Allows demo token for development/testing.
     Raises HTTPException if token is invalid.
     """
+    # Allow demo token for development and testing
+    if token == "demo-token-123":
+        return "demo-user"
+    
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         user_id: str = payload.get("sub")
@@ -49,9 +54,9 @@ def verify_token(token: str) -> str:
         
         return user_id
         
-    except jwt.ExpiredSignatureError:
+    except ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.JWTError:
+    except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
 def create_user_token(user_id: str, username: str) -> str:

@@ -3,8 +3,13 @@ import os
 import uuid
 import aiofiles
 from pathlib import Path
-import magic
 from typing import List
+
+try:
+    import magic
+    MAGIC_AVAILABLE = True
+except ImportError:
+    MAGIC_AVAILABLE = False
 
 # File upload configuration
 UPLOAD_DIR = "uploads"
@@ -95,16 +100,19 @@ async def validate_saved_file(file_path: Path) -> bool:
             raise HTTPException(status_code=400, detail="File exceeds maximum size limit")
         
         # Use python-magic to detect actual file type
-        try:
-            mime_type = magic.from_file(str(file_path), mime=True)
-            if mime_type not in ALLOWED_MIME_TYPES:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"File is not a valid PDF. Detected type: {mime_type}"
-                )
-        except Exception as e:
-            # If python-magic is not available, skip MIME type validation
-            print(f"Warning: Could not validate MIME type: {str(e)}")
+        if MAGIC_AVAILABLE:
+            try:
+                mime_type = magic.from_file(str(file_path), mime=True)
+                if mime_type not in ALLOWED_MIME_TYPES:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"File is not a valid PDF. Detected type: {mime_type}"
+                    )
+            except Exception as e:
+                # If python-magic fails, skip MIME type validation
+                print(f"Warning: Could not validate MIME type: {str(e)}")
+        else:
+            print("Warning: python-magic not available, skipping MIME type validation")
         
         return True
         

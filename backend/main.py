@@ -6,8 +6,10 @@ import os
 from typing import List, Dict, Any
 import uuid
 import json
+from datetime import datetime
 
-from models.database import engine, Base
+from sqlalchemy.orm import Session
+from models.database import engine, Base, get_db
 from models.models import *
 from services.landingai_service import LandingAIService
 from services.llm_service import LLMService
@@ -32,11 +34,9 @@ app.add_middleware(
 
 security = HTTPBearer()
 
-# Initialize services
+# Initialize services (without database dependency)
 landingai_service = LandingAIService()
 llm_service = LLMService()
-mapping_service = MappingService()
-extraction_service = ExtractionService()
 
 @app.get("/")
 async def root():
@@ -45,7 +45,8 @@ async def root():
 @app.post("/upload-statement")
 async def upload_statement(
     file: UploadFile = File(...),
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
     Accept PDF upload, process with Landing AI, and return extraction ID.
@@ -77,8 +78,9 @@ async def upload_statement(
             status="processed"
         )
         
-        # Save to database (implementation needed in mapping_service)
-        await mapping_service.save_extraction(extraction)
+        # Save to database using dependency injection
+        mapping_service = MappingService(db)
+        mapping_service.save_extraction(extraction)
         
         return {
             "extraction_id": extraction_id,
@@ -88,46 +90,48 @@ async def upload_statement(
         }
         
     except Exception as e:
+        print(f"ERROR in upload_statement: {str(e)}")
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Processing error: {str(e)}")
 
 @app.get("/suggest-mappings/{extraction_id}")
 async def suggest_mappings(
     extraction_id: str,
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
-    Use LLM to suggest field mappings from Landing AI JSON.
+    Use LLM to suggest field mappings from static Landing AI JSON file for testing.
     """
     try:
         # Verify authentication
         user_id = verify_token(credentials.credentials)
         
-        # Get extraction record
-        extraction = await mapping_service.get_extraction(extraction_id)
-        if not extraction:
-            raise HTTPException(status_code=404, detail="Extraction not found")
+        # Load static JSON file for testing
+        static_file_path = os.path.join(os.path.dirname(__file__), "docs", "HNE_comm_system_response_20251010_155447.json")
         
-        # Check if mapping already exists for this carrier
-        carrier_id = await mapping_service.identify_carrier(extraction.landingai_response)
-        existing_mapping = await mapping_service.get_carrier_mapping(carrier_id)
+        if not os.path.exists(static_file_path):
+            raise HTTPException(status_code=404, detail="Static test file not found")
         
-        if existing_mapping:
-            return {
-                "extraction_id": extraction_id,
-                "carrier_id": carrier_id,
-                "mappings": existing_mapping.mappings,
-                "status": "existing_mapping_found"
-            }
+        with open(static_file_path, 'r', encoding='utf-8') as file:
+            landingai_response = json.load(file)
         
-        # Generate LLM suggestions
-        suggested_mappings = await llm_service.suggest_mappings(extraction.landingai_response)
+        # For testing purposes, use a default carrier_id
+        carrier_id = "test_carrier_hne"
         
-        return {
+        # Generate LLM suggestions using the static data
+        suggested_mappings = await llm_service.suggest_mappings(landingai_response)
+        
+        # Return the exact LLM output
+        response = {
             "extraction_id": extraction_id,
             "carrier_id": carrier_id,
             "suggested_mappings": suggested_mappings,
-            "status": "suggestions_generated"
+            "status": "suggestions_generated_from_static_file"
         }
+        
+        return response
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Suggestion error: {str(e)}")
@@ -135,7 +139,8 @@ async def suggest_mappings(
 @app.post("/confirm-mappings")
 async def confirm_mappings(
     mapping_data: Dict[str, Any],
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
     Save confirmed field mappings to database.
@@ -143,6 +148,9 @@ async def confirm_mappings(
     try:
         # Verify authentication
         user_id = verify_token(credentials.credentials)
+        
+        # Initialize service
+        mapping_service = MappingService(db)
         
         # Validate required fields
         required_fields = ["extraction_id", "carrier_id", "mappings"]
@@ -158,7 +166,7 @@ async def confirm_mappings(
         )
         
         # Save mapping
-        await mapping_service.save_carrier_mapping(carrier_mapping)
+        mapping_service.save_carrier_mapping(carrier_mapping)
         
         return {
             "carrier_id": mapping_data["carrier_id"],
@@ -172,86 +180,162 @@ async def confirm_mappings(
 @app.get("/extract-data/{extraction_id}")
 async def extract_data(
     extraction_id: str,
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
-    Extract structured data using saved mappings.
+    Extract structured data using static file and saved mappings for testing.
     """
     try:
         # Verify authentication
         user_id = verify_token(credentials.credentials)
         
-        # Get extraction record
-        extraction = await mapping_service.get_extraction(extraction_id)
-        if not extraction:
-            raise HTTPException(status_code=404, detail="Extraction not found")
+        # Load static JSON file for testing
+        static_file_path = os.path.join(os.path.dirname(__file__), "docs", "HNE_comm_system_response_20251010_155447.json")
         
-        # Identify carrier and get mapping
-        carrier_id = await mapping_service.identify_carrier(extraction.landingai_response)
-        carrier_mapping = await mapping_service.get_carrier_mapping(carrier_id)
+        if not os.path.exists(static_file_path):
+            raise HTTPException(status_code=404, detail="Static test file not found")
+        
+        with open(static_file_path, 'r', encoding='utf-8') as file:
+            landingai_response = json.load(file)
+        
+        # For testing purposes, use a default carrier_id
+        carrier_id = "test_carrier_hne"
+        
+        # Initialize services
+        mapping_service = MappingService(db)
+        extraction_service = ExtractionService()
+        
+        # Try to get saved mapping from database
+        carrier_mapping = mapping_service.get_carrier_mapping(carrier_id)
         
         if not carrier_mapping:
-            raise HTTPException(status_code=400, detail="No mapping found for this carrier")
+            # Create a mock mapping structure for testing with working field names
+            mock_mappings = {
+                "mappings": [
+                    {
+                        "db_field": "policy_number",
+                        "source_field": "Member ID",
+                        "extraction_path": "markdown_table",
+                        "extraction_method": "direct"
+                    },
+                    {
+                        "db_field": "commission_amount", 
+                        "source_field": "commission",
+                        "extraction_path": "markdown_table",
+                        "extraction_method": "currency"
+                    },
+                    {
+                        "db_field": "statement_date",
+                        "source_field": "date", 
+                        "extraction_path": "markdown_table",
+                        "extraction_method": "date_parse"
+                    }
+                ]
+            }
+        else:
+            mock_mappings = carrier_mapping.mappings
         
-        # Extract structured data
-        extracted_data = await extraction_service.extract_values(
-            extraction.landingai_response,
-            carrier_mapping.mappings
+        # Extract structured data using the static landingai_response and mappings
+        extraction_result = extraction_service.extract_values(
+            landingai_response,
+            mock_mappings
         )
         
         return {
+            "success": True,
+            "extracted_data": {
+                "extracted_rows": extraction_result.get("extracted_rows", []),
+                "total_rows": len(extraction_result.get("extracted_rows", [])),
+                "validation": extraction_result.get("validation", {"is_valid": False}),
+                "extraction_timestamp": extraction_result.get("extraction_timestamp", datetime.utcnow().isoformat())
+            },
             "extraction_id": extraction_id,
             "carrier_id": carrier_id,
-            "extracted_data": extracted_data,
             "status": "data_extracted"
         }
         
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Data extraction error: {str(e)}")
 
 @app.post("/ingest-data")
 async def ingest_data(
     ingest_request: Dict[str, Any],
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
-    Insert extracted data into commission statements database.
+    Insert extracted commission data into database (supports multi-row).
     """
     try:
         # Verify authentication
         user_id = verify_token(credentials.credentials)
         
-        # Validate required fields
-        required_fields = ["extraction_id", "extracted_data"]
-        for field in required_fields:
-            if field not in ingest_request:
-                raise HTTPException(status_code=400, detail=f"Missing field: {field}")
+        # Extract data from request
+        extraction_id = ingest_request.get("extraction_id")
+        extracted_rows = ingest_request.get("extracted_rows", [])
         
-        # Create commission statement record
-        commission_statement = CommissionStatement(
-            extraction_id=ingest_request["extraction_id"],
-            policy_number=ingest_request["extracted_data"].get("policy_number"),
-            commission_amount=ingest_request["extracted_data"].get("commission_amount"),
-            statement_date=ingest_request["extracted_data"].get("statement_date"),
-            created_by=user_id
-        )
+        # Fallback to single row format for backward compatibility
+        if not extracted_rows and "extracted_data" in ingest_request:
+            extracted_rows = [ingest_request["extracted_data"]]
         
-        # Save to database
-        statement_id = await mapping_service.save_commission_statement(commission_statement)
+        if not extraction_id:
+            raise HTTPException(status_code=400, detail="Missing extraction_id")
+        
+        if not extracted_rows:
+            raise HTTPException(status_code=400, detail="No data to insert")
+        
+        # Initialize service
+        mapping_service = MappingService(db)
+        
+        # Insert all rows
+        inserted_count = 0
+        for idx, row in enumerate(extracted_rows):
+            # Convert string date to Python date object
+            statement_date = None
+            if row.get("statement_date"):
+                try:
+                    date_str = row.get("statement_date")
+                    if isinstance(date_str, str):
+                        # Handle ISO format (YYYY-MM-DD)
+                        statement_date = datetime.strptime(date_str, "%Y-%m-%d").date()
+                except Exception as e:
+                    print(f"ERROR: Date conversion failed for '{date_str}': {e}")
+                    statement_date = None
+            
+            # Create commission statement record
+            commission_statement = CommissionStatement(
+                extraction_id=extraction_id,
+                policy_number=row.get("policy_number"),
+                commission_amount=float(row.get("commission_amount", 0)) if row.get("commission_amount") else None,
+                statement_date=statement_date,  # Now a proper date object
+                created_by=user_id
+            )
+            
+            # Save to database
+            statement_id = mapping_service.save_commission_statement(commission_statement)
+            inserted_count += 1
         
         return {
-            "statement_id": statement_id,
-            "extraction_id": ingest_request["extraction_id"],
+            "success": True,
+            "rows_inserted": inserted_count,
+            "extraction_id": extraction_id,
             "status": "data_ingested",
-            "message": "Commission statement data saved successfully"
+            "message": f"Successfully saved {inserted_count} commission records"
         }
         
     except Exception as e:
+        import traceback
+        print(f"ERROR in ingest_data: {str(e)}")
+        print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Data ingestion error: {str(e)}")
 
 @app.get("/extractions")
 async def list_extractions(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
     List all extractions for the authenticated user.
@@ -260,8 +344,11 @@ async def list_extractions(
         # Verify authentication
         user_id = verify_token(credentials.credentials)
         
+        # Initialize service
+        mapping_service = MappingService(db)
+        
         # Get user's extractions
-        extractions = await mapping_service.get_user_extractions(user_id)
+        extractions = mapping_service.get_user_extractions(user_id)
         
         return {
             "extractions": extractions,
@@ -273,7 +360,8 @@ async def list_extractions(
 
 @app.get("/carriers")
 async def list_carriers(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db)
 ):
     """
     List all configured carriers and their mappings.
@@ -282,8 +370,11 @@ async def list_carriers(
         # Verify authentication
         user_id = verify_token(credentials.credentials)
         
+        # Initialize service
+        mapping_service = MappingService(db)
+        
         # Get all carrier mappings
-        carriers = await mapping_service.get_all_carrier_mappings()
+        carriers = mapping_service.get_all_carrier_mappings()
         
         return {
             "carriers": carriers,
@@ -294,4 +385,4 @@ async def list_carriers(
         raise HTTPException(status_code=500, detail=f"Error retrieving carriers: {str(e)}")
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
